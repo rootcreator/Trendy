@@ -61,8 +61,8 @@ class AppState extends ChangeNotifier {
       ApiService.fetchYouTube(_region),
       ApiService.fetchRedditHot(),
       ApiService.fetchGoogleTrends(_region),
-      ApiService.fetchSpotifyReleases(_region),
-      ApiService.fetchTwitterTrends(),
+      ApiService.fetchMusicReleases(_region),
+      ApiService.fetchHackerNews(),
       ApiService.fetchTmdb(),
       ApiService.fetchNews(),
     ]);

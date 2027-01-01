@@ -31,14 +31,17 @@ class ApiService {
       return items.map((v) {
         final s = v['snippet'] as Map<String, dynamic>;
         final id = v['id'] as String;
+        // YouTube returns viewCount as a string, not a number
+        final views = int.tryParse('${v['statistics']?['viewCount'] ?? ''}');
         return TrendItem(
           title: s['title'] ?? '',
           description: s['description'] ?? '',
           url: 'https://www.youtube.com/watch?v=$id',
           videoUrl: 'https://www.youtube.com/watch?v=$id',
           source: 'YouTube',
+          provider: s['channelTitle'] as String?,
           imageUrl: s['thumbnails']?['high']?['url'] as String?,
-          score: (v['statistics']?['viewCount'] as num?)?.toDouble(),
+          score: views?.toDouble(),
         );
       }).toList();
     } catch (_) {
@@ -46,22 +49,25 @@ class ApiService {
     }
   }
 
-  static Future<List<TrendItem>> fetchRedditHot() async =>
-      _fetchReddit('https://www.reddit.com/r/all/hot.json?limit=25');
-
-  static Future<List<TrendItem>> _fetchReddit(String url) async {
+  /// Top Reddit submissions via pullpush.io — reddit.com blocks app traffic
+  /// with 403s, this archive API exposes the same submission objects.
+  static Future<List<TrendItem>> fetchRedditHot() async {
     try {
-      final res = await http.get(Uri.parse(url), headers: _headers).timeout(const Duration(seconds: 15));
+      final uri = Uri.parse('https://api.pullpush.io/reddit/search/submission').replace(
+        queryParameters: {'size': '25', 'sort': 'desc', 'sort_type': 'score'},
+      );
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 20));
       if (res.statusCode != 200) return [];
-      final children = jsonDecode(res.body)['data']?['children'] as List? ?? [];
-      return children.map((c) {
-        final d = c['data'] as Map<String, dynamic>;
+      final data = jsonDecode(res.body)['data'] as List? ?? [];
+      return data.map((d) {
+        final thumb = d['thumbnail'] as String?;
         return TrendItem(
           title: d['title'] ?? '',
           description: d['selftext'] ?? '',
           url: 'https://www.reddit.com${d['permalink']}',
           source: 'Reddit',
-          imageUrl: (d['thumbnail'] as String?)?.startsWith('http') == true ? d['thumbnail'] : null,
+          provider: 'r/${d['subreddit']}',
+          imageUrl: thumb != null && thumb.startsWith('http') ? thumb : null,
           score: (d['score'] as num?)?.toDouble(),
         );
       }).toList();
@@ -92,64 +98,56 @@ class ApiService {
     }
   }
 
-  static Future<List<TrendItem>> fetchTwitterTrends() async {
+  static Future<List<TrendItem>> fetchTwitterTrends() => fetchHackerNews();
+
+  /// Hacker News front page via the Algolia HN API — free, no key, single
+  /// request (replaces the Twitter trends source whose RapidAPI key has no
+  /// subscription).
+  static Future<List<TrendItem>> fetchHackerNews() async {
     try {
-      final res = await http.get(
-        Uri.parse('https://twitter-api45.p.rapidapi.com/trends.php?country=Worldwide'),
-        headers: {
-          'x-rapidapi-key': ApiConfig.twitterRapidApiKey,
-          'x-rapidapi-host': 'twitter-api45.p.rapidapi.com',
-        },
-      ).timeout(const Duration(seconds: 15));
+      final res = await http
+          .get(Uri.parse('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30'),
+              headers: _headers)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return [];
-      final trends = jsonDecode(res.body)['trends'] as List? ?? [];
-      return trends.map((t) => TrendItem(
-            title: t['name'] ?? '',
-            description: 'Tweet volume: ${t['tweet_volume'] ?? 'N/A'}',
-            url: t['url'] ?? '#',
-            source: 'Twitter',
+      final hits = jsonDecode(res.body)['hits'] as List? ?? [];
+      return hits.map((h) => TrendItem(
+            title: h['title'] ?? '',
+            description: '${h['num_comments'] ?? 0} comments',
+            url: h['url'] ?? 'https://news.ycombinator.com/item?id=${h['objectID']}',
+            source: 'HN',
+            provider: 'Y Combinator',
+            score: (h['points'] as num?)?.toDouble(),
           )).toList();
     } catch (_) {
       return [];
     }
   }
 
-  static Future<String?> _spotifyToken() async {
+  /// Top music albums via the iTunes RSS feed — free, no key. Replaces
+  /// Spotify, whose app credentials now require a Premium subscription
+  /// for catalog endpoints.
+  static Future<List<TrendItem>> fetchMusicReleases(String country) async {
     try {
-      final creds = base64Encode(utf8.encode('${ApiConfig.spotifyId}:${ApiConfig.spotifySecret}'));
-      final res = await http.post(
-        Uri.parse('https://accounts.spotify.com/api/token'),
-        headers: {'Authorization': 'Basic $creds'},
-        body: {'grant_type': 'client_credentials'},
-      ).timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) return null;
-      return jsonDecode(res.body)['access_token'] as String?;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<List<TrendItem>> fetchSpotifyReleases(String country) async {
-    final token = await _spotifyToken();
-    if (token == null) return [];
-    try {
-      final res = await http.get(
-        Uri.parse('https://api.spotify.com/v1/browse/new-releases?country=$country&limit=50'),
-        headers: {'Authorization': 'Bearer $token'},
-      ).timeout(const Duration(seconds: 15));
+      final res = await http
+          .get(Uri.parse('https://itunes.apple.com/${country.toLowerCase()}/rss/topalbums/limit=50/json'),
+              headers: _headers)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return [];
-      final items = jsonDecode(res.body)['albums']?['items'] as List? ?? [];
-      final cc = country.toLowerCase();
-      return items.where((a) {
-        final markets = (a['available_markets'] as List? ?? []).cast<String>();
-        return markets.contains(cc);
-      }).map((a) => TrendItem(
-            title: a['name'] ?? '',
-            description: 'Artist: ${(a['artists'] as List? ?? []).map((x) => x['name']).join(', ')}',
-            url: a['external_urls']?['spotify'] ?? '',
-            source: 'Spotify',
-            imageUrl: (a['images'] as List?)?.isNotEmpty == true ? a['images'][0]['url'] : null,
-          )).toList();
+      var entries = jsonDecode(res.body)['feed']?['entry'];
+      if (entries is Map) entries = [entries];
+      if (entries is! List) return [];
+      return entries.where((e) => e['im:artist'] != null).map((e) {
+        final images = e['im:image'] as List? ?? [];
+        return TrendItem(
+          title: e['im:name']?['label'] ?? '',
+          description: 'Artist: ${e['im:artist']?['label'] ?? ''}',
+          url: e['link']?['attributes']?['href'] ?? '',
+          source: 'Music',
+          provider: 'Apple Music',
+          imageUrl: images.isNotEmpty ? images.last['label'] as String? : null,
+        );
+      }).toList();
     } catch (_) {
       return [];
     }
@@ -200,7 +198,8 @@ class ApiService {
             title: a['title'] ?? '',
             description: a['description'] ?? '',
             url: a['url'] ?? '',
-            source: a['source']?['name'] ?? 'News',
+            source: 'News',
+            provider: a['source']?['name'] as String?,
             imageUrl: a['urlToImage'] as String?,
           )).toList();
     } catch (_) {
@@ -242,22 +241,23 @@ class ApiService {
 
   static Future<List<TrendItem>> searchReddit(String q) async {
     try {
-      final uri = Uri.parse('https://www.reddit.com/r/all/search.json').replace(queryParameters: {
+      final uri = Uri.parse('https://api.pullpush.io/reddit/search/submission').replace(queryParameters: {
         'q': q,
-        'sort': 'relevance',
-        'limit': '10',
+        'size': '10',
       });
-      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 15));
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 20));
       if (res.statusCode != 200) return [];
-      final children = jsonDecode(res.body)['data']?['children'] as List? ?? [];
-      return children.map((c) {
-        final d = c['data'] as Map<String, dynamic>;
+      final data = jsonDecode(res.body)['data'] as List? ?? [];
+      return data.map((d) {
+        final thumb = d['thumbnail'] as String?;
         return TrendItem(
           title: d['title'] ?? '',
           description: d['selftext'] ?? '',
           url: 'https://www.reddit.com${d['permalink']}',
           source: 'Reddit',
-          imageUrl: (d['thumbnail'] as String?)?.startsWith('http') == true ? d['thumbnail'] : null,
+          provider: 'r/${d['subreddit']}',
+          imageUrl: thumb != null && thumb.startsWith('http') ? thumb : null,
+          score: (d['score'] as num?)?.toDouble(),
         );
       }).toList();
     } catch (_) {
@@ -265,24 +265,24 @@ class ApiService {
     }
   }
 
-  static Future<List<TrendItem>> searchSpotify(String q) async {
-    final token = await _spotifyToken();
-    if (token == null) return [];
+  static Future<List<TrendItem>> searchMusic(String q) async {
     try {
-      final uri = Uri.parse('https://api.spotify.com/v1/search').replace(queryParameters: {
-        'q': q,
-        'type': 'track',
+      final uri = Uri.parse('https://itunes.apple.com/search').replace(queryParameters: {
+        'term': q,
+        'entity': 'song',
         'limit': '10',
+        'country': 'US',
       });
-      final res = await http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 15));
+      final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return [];
-      final tracks = jsonDecode(res.body)['tracks']?['items'] as List? ?? [];
-      return tracks.map((t) => TrendItem(
-            title: t['name'] ?? '',
-            description: 'Artist: ${(t['artists'] as List? ?? []).map((x) => x['name']).join(', ')}',
-            url: t['external_urls']?['spotify'] ?? '',
-            source: 'Spotify',
-            imageUrl: (t['album']?['images'] as List?)?.isNotEmpty == true ? t['album']['images'][0]['url'] : null,
+      final results = jsonDecode(res.body)['results'] as List? ?? [];
+      return results.map((t) => TrendItem(
+            title: t['trackName'] ?? '',
+            description: 'Artist: ${t['artistName'] ?? ''}',
+            url: t['trackViewUrl'] ?? '',
+            source: 'Music',
+            provider: 'Apple Music',
+            imageUrl: (t['artworkUrl100'] as String?)?.replaceAll('100x100bb', '600x600bb'),
           )).toList();
     } catch (_) {
       return [];
@@ -295,13 +295,14 @@ class ApiService {
       fetchNews(query: q),
       searchYouTube(q, region),
       searchReddit(q),
-      searchSpotify(q),
+      searchMusic(q),
       Future.value([
         TrendItem(
           title: q,
           description: 'Search interest over time on Google Trends',
           url: 'https://trends.google.com/trends/explore?q=${Uri.encodeComponent(q)}',
           source: 'Google',
+          provider: 'Google Trends',
         ),
       ]),
     ]);
@@ -309,7 +310,7 @@ class ApiService {
       'News': results[0],
       'YouTube': results[1],
       'Reddit': results[2],
-      'Spotify': results[3],
+      'Music': results[3],
       'Google': results[4],
     };
   }
@@ -317,30 +318,27 @@ class ApiService {
   // ---------- Finance ----------
 
   /// Returns {symbol, price, change, changePercent} or null.
+  /// Uses GLOBAL_QUOTE — free-tier keys no longer get TIME_SERIES_INTRADAY.
   static Future<Map<String, dynamic>?> fetchStock(String symbol) async {
     try {
       final uri = Uri.parse('https://www.alphavantage.co/query').replace(queryParameters: {
-        'function': 'TIME_SERIES_INTRADAY',
+        'function': 'GLOBAL_QUOTE',
         'symbol': symbol,
-        'interval': '1min',
         'apikey': ApiConfig.alphaVantageKey,
       });
       final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) return null;
-      final data = jsonDecode(res.body);
-      final series = data['Time Series (1min)'] as Map<String, dynamic>?;
-      if (series == null || series.isEmpty) return null;
-      final points = series.entries.toList()..sort((a, b) => b.key.compareTo(a.key));
-      if (points.length < 2) return null;
-      final price = double.tryParse(points[0].value['1. open'] ?? '') ?? 0;
-      final prevClose = double.tryParse(points[1].value['4. close'] ?? '') ?? 0;
-      if (prevClose == 0) return null;
-      final change = price - prevClose;
+      final quote = jsonDecode(res.body)['Global Quote'] as Map<String, dynamic>?;
+      if (quote == null) return null;
+      final price = double.tryParse('${quote['05. price'] ?? ''}');
+      if (price == null || price == 0) return null;
+      final change = double.tryParse('${quote['09. change'] ?? ''}') ?? 0;
+      final pctRaw = '${quote['10. change percent'] ?? ''}'.replaceAll('%', '').replaceAll('+', '');
       return {
-        'symbol': symbol,
+        'symbol': quote['01. symbol'] ?? symbol,
         'price': price,
         'change': change,
-        'changePercent': change / prevClose * 100,
+        'changePercent': double.tryParse(pctRaw),
       };
     } catch (_) {
       return null;

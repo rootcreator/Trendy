@@ -61,7 +61,7 @@ class _SearchScreenState extends State<SearchScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : !_searched
-              ? const Center(child: Text('Search across YouTube, Reddit, Spotify, News and Google Trends'))
+              ? const Center(child: Text('Search across YouTube, Reddit, Music, News and Google Trends'))
               : ListView(
                   children: [
                     for (final entry in _results.entries)

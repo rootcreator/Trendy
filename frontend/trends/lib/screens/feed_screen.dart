@@ -14,7 +14,7 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> {
   String? _sourceFilter;
 
-  static const _sources = ['All', 'YouTube', 'Reddit', 'Google', 'Spotify', 'Twitter', 'TMDb', 'News'];
+  static const _sources = ['All', 'YouTube', 'Reddit', 'Google', 'Music', 'HN', 'TMDb', 'News'];
 
   @override
   Widget build(BuildContext context) {

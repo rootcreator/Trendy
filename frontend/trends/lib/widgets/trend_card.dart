@@ -64,6 +64,15 @@ class TrendCard extends StatelessWidget {
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                         ),
+                        if (item.provider != null) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text('· ${item.provider}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+                          ),
+                        ],
                         if (item.score != null) ...[
                           const SizedBox(width: 6),
                           Text(_formatScore(item.score!),
