@@ -35,8 +35,8 @@ class TrendCard extends StatelessWidget {
                 width: 110,
                 height: 110,
                 fit: BoxFit.cover,
-                placeholder: (_, __) => Container(width: 110, height: 110, color: Colors.grey.shade300),
-                errorWidget: (_, __, ___) => Container(width: 110, height: 110, color: Colors.grey.shade300),
+                placeholder: (_, _) => Container(width: 110, height: 110, color: Colors.grey.shade300),
+                errorWidget: (_, _, _) => Container(width: 110, height: 110, color: Colors.grey.shade300),
               )
             else
               Container(width: 110, height: 110, color: Colors.grey.shade200,
