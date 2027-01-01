@@ -47,10 +47,23 @@ class _SearchScreenState extends State<SearchScreen> {
       appBar: AppBar(
         title: TextField(
           controller: _ctrl,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             hintText: 'Search trends, news, videos…',
             border: InputBorder.none,
+            suffixIcon: _ctrl.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () {
+                      _ctrl.clear();
+                      setState(() {
+                        _results = {};
+                        _searched = false;
+                      });
+                    },
+                  ),
           ),
+          onChanged: (_) => setState(() {}),
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => _search(),
         ),

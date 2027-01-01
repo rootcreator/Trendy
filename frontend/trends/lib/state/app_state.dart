@@ -50,25 +50,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Aggregates all feed sources in parallel. Individual source failures
-  /// yield empty lists, so the feed still renders with whatever succeeded.
+  /// Aggregates all feed sources. Each source updates the feed as soon as
+  /// it responds, so slow sources (e.g. pullpush Reddit) don't block the
+  /// rest. Individual failures yield empty lists.
   Future<void> refreshFeed() async {
     _feedLoading = true;
     _feedError = null;
+    _feed = [];
     notifyListeners();
 
-    final results = await Future.wait([
-      ApiService.fetchYouTube(_region),
-      ApiService.fetchRedditHot(),
-      ApiService.fetchGoogleTrends(_region),
-      ApiService.fetchMusicReleases(_region),
-      ApiService.fetchHackerNews(),
-      ApiService.fetchTmdb(),
-      ApiService.fetchNews(),
-    ]);
+    final fetches = <Future<List<TrendItem>> Function()>[
+      () => ApiService.fetchYouTube(_region),
+      () => ApiService.fetchRedditHot(),
+      () => ApiService.fetchGoogleTrends(_region),
+      () => ApiService.fetchMusicReleases(_region),
+      () => ApiService.fetchHackerNews(),
+      () => ApiService.fetchTmdb(),
+      () => ApiService.fetchNews(),
+    ];
 
-    _feed = results.expand((r) => r).toList()
-      ..sort((a, b) => (b.score ?? 0).compareTo(a.score ?? 0));
+    await Future.wait(fetches.map((f) async {
+      final items = await f();
+      _feed.addAll(items);
+      _feed.sort((a, b) => (b.score ?? 0).compareTo(a.score ?? 0));
+      notifyListeners();
+    }));
+
     _feedLoading = false;
     if (_feed.isEmpty) _feedError = 'All sources failed — check your connection and API keys.';
     notifyListeners();

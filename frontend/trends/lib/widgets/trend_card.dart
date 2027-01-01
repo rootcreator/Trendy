@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/trend_item.dart';
 import '../state/app_state.dart';
+import 'source_style.dart';
 
 class TrendCard extends StatelessWidget {
   final TrendItem item;
@@ -59,10 +60,25 @@ class TrendCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        Chip(
-                          label: Text(item.source, style: const TextStyle(fontSize: 10)),
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: SourceStyle.color(item.source).withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(SourceStyle.icon(item.source),
+                                  size: 12, color: SourceStyle.color(item.source)),
+                              const SizedBox(width: 4),
+                              Text(item.source,
+                                  style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: SourceStyle.color(item.source))),
+                            ],
+                          ),
                         ),
                         if (item.provider != null) ...[
                           const SizedBox(width: 6),

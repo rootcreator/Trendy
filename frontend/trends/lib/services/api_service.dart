@@ -85,12 +85,22 @@ class ApiService {
       if (res.statusCode != 200) return [];
       final doc = xml.XmlDocument.parse(res.body);
       return doc.findAllElements('item').map((item) {
+        String? findText(String local) {
+          for (final e in item.descendants.whereType<xml.XmlElement>()) {
+            if (e.name.local == local && e.innerText.isNotEmpty) return e.innerText;
+          }
+          return null;
+        }
+
         final title = item.findElements('title').firstOrNull?.innerText ?? '';
+        final traffic = findText('approx_traffic');
         return TrendItem(
           title: title,
-          description: 'Trending search',
+          description: traffic != null ? 'Trending · ~$traffic searches' : 'Trending search',
           url: 'https://trends.google.com/trends/explore?q=${Uri.encodeComponent(title)}',
           source: 'Google',
+          provider: findText('picture_source'),
+          imageUrl: findText('picture'),
         );
       }).toList();
     } catch (_) {
